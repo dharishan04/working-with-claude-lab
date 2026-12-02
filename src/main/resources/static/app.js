@@ -13,6 +13,8 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'ops-theme';
+  var THEMES = ['light', 'dark'];
 
   // ---------- API client ----------
 
@@ -122,7 +124,8 @@
       chartOnTime: document.getElementById('chart-on-time'),
       chartTickets: document.getElementById('chart-tickets'),
       lateBody: document.getElementById('late-body'),
-      vendors: document.getElementById('vendors-list')
+      vendors: document.getElementById('vendors-list'),
+      themeToggle: document.getElementById('theme-toggle')
     };
 
     var state = {
@@ -136,8 +139,95 @@
       tickets: [],
       vendors: [],
       error: null,
-      vendorsError: null
+      vendorsError: null,
+      theme: null
     };
+
+    // ---------- Theme (TODO-231) ----------
+    // Colours live only in style.css; this only sets data-theme on <html>. It runs first
+    // in initApp so the toggle works even if later wiring or the API fails. The inline
+    // script in index.html's <head> applies the same rule before first paint.
+
+    var view = document.defaultView || {};
+    var DARK_QUERY = '(prefers-color-scheme: dark)';
+
+    function validTheme(value) {
+      return THEMES.indexOf(value) >= 0 ? value : null;
+    }
+
+    function readStoredTheme() {
+      try {
+        return validTheme(view.localStorage ? view.localStorage.getItem(THEME_KEY) : null);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function storeTheme(theme) {
+      try {
+        if (view.localStorage) {
+          view.localStorage.setItem(THEME_KEY, theme);
+        }
+      } catch (e) {
+        // Storage unavailable (private mode, quota): the theme still applies for this visit.
+      }
+    }
+
+    function systemQuery() {
+      return typeof view.matchMedia === 'function' ? view.matchMedia(DARK_QUERY) : null;
+    }
+
+    function systemTheme() {
+      var query = systemQuery();
+      return query && query.matches ? 'dark' : 'light';
+    }
+
+    function applyTheme(theme) {
+      state.theme = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      if (els.themeToggle) {
+        // The label names the theme a click switches to (AC-1). No aria-pressed: combined
+        // with a changing label it would read "Light theme, pressed" while dark is on.
+        els.themeToggle.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
+      }
+    }
+
+    function toggleTheme() {
+      var next = state.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      storeTheme(next);
+      return next;
+    }
+
+    applyTheme(readStoredTheme() || systemTheme());
+
+    if (els.themeToggle) {
+      els.themeToggle.addEventListener('click', toggleTheme);
+    }
+
+    // Follow the OS switching light/dark during the day, unless the user has picked one.
+    var osQuery = systemQuery();
+    if (osQuery) {
+      var onSystemChange = function (event) {
+        if (!readStoredTheme()) {
+          applyTheme(event.matches ? 'dark' : 'light');
+        }
+      };
+      if (typeof osQuery.addEventListener === 'function') {
+        osQuery.addEventListener('change', onSystemChange);
+      } else if (typeof osQuery.addListener === 'function') {
+        osQuery.addListener(onSystemChange);
+      }
+    }
+
+    // Keep other open tabs and windows in step with a change made in one of them.
+    if (typeof view.addEventListener === 'function') {
+      view.addEventListener('storage', function (event) {
+        if (event.key === THEME_KEY || event.key === null) {
+          applyTheme(validTheme(event.newValue) || readStoredTheme() || systemTheme());
+        }
+      });
+    }
 
     function svgEl(name, attrs, text) {
       var el = document.createElementNS(SVG_NS, name);
@@ -359,6 +449,7 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      toggleTheme: toggleTheme,
       api: api
     };
   }
